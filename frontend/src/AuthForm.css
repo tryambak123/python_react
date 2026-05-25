@@ -1,0 +1,14 @@
+.auth-container .form-card{
+	width: 50%;
+    margin: 0 auto;
+}
+
+.form-card div{
+	height:38px;
+}
+
+.input-box{
+	width:70%;
+	height:35px;
+}
+

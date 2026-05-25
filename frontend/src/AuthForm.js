@@ -1,0 +1,97 @@
+import React, { useEffect, useState, useMemo} from 'react';
+import './AuthForm.css';
+import axios from "axios";
+
+const api = axios.create({
+  baseURL: "http://localhost:8000",
+});
+
+const AuthForm = () => {
+  const [isLogin, setIsLogin] = useState(true);
+  const [formData, setFormData] = useState({ email: '', password: '', confirmPassword: '' });
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const handleChange = (e) => {
+    setFormData({ ...formData, [e.target.name]: e.target.value });
+  };
+
+  // Auto-dismiss messages after 5 seconds
+    useEffect(() => {
+      if (message) {
+        const timer = setTimeout(() => {
+          setMessage("");
+        }, 5000);
+        return () => clearTimeout(timer);
+      }
+    }, [message]);
+  
+    useEffect(() => {
+      if (error) {
+        const timer = setTimeout(() => {
+          setError("");
+        }, 5000);
+        return () => clearTimeout(timer);
+      }
+    }, [error]);
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isLogin) {
+      console.log("Logging in with:", formData.email, formData.password);
+      setLoading(true);
+      try {
+        const res = await api.post("/login/", {
+          email: formData.email,
+          password: formData.password
+        });
+        setMessage("Login successful");
+        //fetchProducts();
+      } catch (err) {
+        console.log("Error in login user:", err);
+        setError("Login failed");
+      }
+      setLoading(false);
+    } else {
+      if (formData.password !== formData.confirmPassword) {
+        alert("Passwords do not match!");
+        return;
+      }
+      const res = await api.post("/register/", {
+          email: formData.email,
+          password: formData.password
+        });
+      
+      console.log("Registering with:", formData.email);
+    }
+  };
+
+  return (
+    <div className="auth-container">
+      <div className="form-card">
+        <h2>{isLogin ? 'Login' : 'Register'}</h2>
+        <form onSubmit={handleSubmit}>
+          <div>
+            <input className="input-box" type="email" name="email" placeholder="Email" onChange={handleChange} required/>
+          </div>
+          <div>
+            <input className="input-box" type="password" name="password" placeholder="Password" onChange={handleChange} required/>
+          </div>
+          
+          {!isLogin && (
+            <div>
+				<input className="input-box" type="password" name="confirmPassword" placeholder="Confirm Password" onChange={handleChange} required/>
+			</div>
+          )}
+          <div><button type="submit">{isLogin ? 'Login' : 'Sign Up'}</button></div>
+        </form>
+          {message && <div className="success-msg">{message}</div>}
+          {error && <div className="error-msg">{error}</div>}
+        <p onClick={() => setIsLogin(!isLogin)}>
+          {isLogin ? "Need an account? Register" : "Already have an account? Login"}
+        </p>
+      </div>
+    </div>
+  );
+};
+
+export default AuthForm;

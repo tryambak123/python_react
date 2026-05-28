@@ -45,6 +45,8 @@ const AuthForm = () => {
           password: formData.password
         });
         setMessage("Login successful");
+        localStorage.setItem('session', formData.email);
+        window.location.reload(false);
         //fetchProducts();
       } catch (err) {
         console.log("Error in login user:", err);

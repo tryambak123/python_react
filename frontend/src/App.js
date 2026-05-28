@@ -43,6 +43,11 @@ function App() {
     }
   }, [error]);
 
+  const handleLogout = () => {
+    localStorage.removeItem("session");
+    window.location.reload(false);
+  }
+
   // Fetch all products
   const fetchProducts = async () => {
     setLoading(true);
@@ -204,6 +209,9 @@ function App() {
         <div className="top-actions">
           <button className="btn btn-light" onClick={fetchProducts} disabled={loading}>
             Refresh
+          </button>
+          <button className="btn btn-light" onClick={handleLogout} disabled={loading}>
+            Logout
           </button>
         </div>
       </header>

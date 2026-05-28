@@ -1,4 +1,8 @@
 from fastapi import FastAPI, Depends, HTTPException
+from passlib.context import CryptContext
+from jose import JWTError, jwt
+import bcrypt
+from datetime import datetime, timedelta
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 import database_models
@@ -19,6 +23,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+SECRET_KEY = "supersecret"
+ALGORITHM = "HS256"
+pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
+
+def hash_password(password: str):
+    return pwd_context.hash(password)
+
+def verify_password(plain_password, hashed_password):
+    return pwd_context.verify(plain_password, hashed_password)
+
 def get_db():
     db = SessionLocal()
     try:
@@ -26,6 +40,11 @@ def get_db():
     finally:
         db.close()
 
+def create_access_token(data: dict):
+    to_encode = data.copy()
+    expire = datetime.utcnow() + timedelta(minutes=30)
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 # list of products with 4 products like phones, laptops, pens, tables
 products = [
@@ -102,8 +121,9 @@ def register_user(user: UserCreate, db: Session = Depends(get_db)):
     existing_user = db.query(database_models.User).filter(database_models.User.email == user.email).first()
     if existing_user:
         raise HTTPException(status_code=400, detail="User already registered")
-
-    db_user = database_models.User(email=user.email, password=user.password)
+    hashed_password = hash_password(user.password)
+    
+    db_user = database_models.User(email=user.email, password=hashed_password)
     db.add(db_user)
     db.commit()
     db.refresh(db_user)
@@ -115,12 +135,8 @@ def register_user(user: UserCreate, db: Session = Depends(get_db)):
 @app.post("/login/")
 def login_user(user: UserCreate, db: Session = Depends(get_db)):
     db_user = db.query(database_models.User).filter(database_models.User.email == user.email).first()
-    if not db_user or db_user.password != user.password:
+    if not db_user or not verify_password(user.password, db_user.password):
         raise HTTPException(status_code=400, detail="Invalid email or password")
-        """return {
-            "message": "Login unsuccessful",
-            "user": {"id": db_user.id, "email": db_user.email},
-        }"""
     
     return {
         "message": "Login successful",

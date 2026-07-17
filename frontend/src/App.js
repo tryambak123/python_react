@@ -26,6 +26,7 @@ function App() {
 
   // Auto-dismiss messages after 5 seconds
   useEffect(() => {
+
     if (message) {
       const timer = setTimeout(() => {
         setMessage("");
@@ -52,6 +53,7 @@ function App() {
   const fetchProducts = async () => {
     setLoading(true);
     try {
+      console.log('Fetching products...');
       const res = await api.get("/products/");
       setProducts(res.data);
       setError("");
@@ -62,19 +64,8 @@ function App() {
   };
 
   useEffect(() => {
-    // Inline initial fetch to avoid referencing external deps
-    const run = async () => {
-      setLoading(true);
-      try {
-        const res = await api.get("/products/");
-        setProducts(res.data);
-        setError("");
-      } catch (err) {
-        setError("Failed to fetch products");
-      }
-      setLoading(false);
-    };
-    run();
+    console.log('App mounted, fetching products...');
+    fetchProducts();
   }, []);
 
   // Handle sorting
@@ -90,7 +81,7 @@ function App() {
   // Derived list with filter and sorting
   const filteredProducts = useMemo(() => {
     let filtered = products;
-    
+    console.log('filterd products');
     // Apply filter
     const q = filter.trim().toLowerCase();
     if (q) {
@@ -100,12 +91,12 @@ function App() {
         p.description?.toLowerCase().includes(q)
       );
     }
-    
+
     // Apply sorting
     return filtered.sort((a, b) => {
       let aVal = a[sortField];
       let bVal = b[sortField];
-      
+
       // Handle numeric fields
       if (sortField === "id" || sortField === "price" || sortField === "quantity") {
         aVal = Number(aVal);
@@ -115,13 +106,67 @@ function App() {
         aVal = String(aVal).toLowerCase();
         bVal = String(bVal).toLowerCase();
       }
-      
+
       if (aVal < bVal) return sortDirection === "asc" ? -1 : 1;
       if (aVal > bVal) return sortDirection === "asc" ? 1 : -1;
       return 0;
     });
   }, [products, filter, sortField, sortDirection]);
 
+  const [chatInput, setChatInput] = useState('');
+  const [chatInputRAG, setChatInputRAG] = useState('');
+  const [chatMessages, setChatMessages] = useState([
+    { text: "Hello! How can I help you today?", sender: "bot" }
+  ]);
+  const [chatMessagesRAG, setChatMessagesRAG] = useState([
+    { text: "Hello! I am LLM with RAG. How can I help you today?", sender: "bot" }
+  ]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatLoadingRAG, setChatLoadingRAG] = useState(false);
+
+  const handleChatSend = async (e) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+
+    const userMessage = { text: chatInput, sender: 'user' };
+    setChatMessages((prev) => [...prev, userMessage]);
+    setChatInput('');
+    setChatLoading(true);
+
+    try {
+      const response = await axios.post('http://localhost:8000/api/chat', {
+        message: chatInput,
+      });
+      setChatMessages((prev) => [...prev, { text: response.data.reply, sender: 'bot' }]);
+    } catch (error) {
+      console.error('Error contacting backend chatbot:', error);
+      setChatMessages((prev) => [...prev, { text: 'Sorry, something went wrong.', sender: 'bot' }]);
+    } finally {
+      setChatLoading(false);
+    }
+  };
+  const handleChatSendwithRAG = async (e) => {
+    e.preventDefault();
+    console.log('handleChatSendwithRAG called', chatInputRAG);
+    if (!chatInputRAG.trim()) return;
+
+    const userMessage = { text: chatInputRAG, sender: 'user' };
+    setChatMessagesRAG((prev) => [...prev, userMessage]);
+    setChatInputRAG('');
+    setChatLoadingRAG(true);
+
+    try {
+      const response = await axios.post('http://localhost:8000/api/chat_with_rag', {
+        message: chatInputRAG,
+      });
+      setChatMessagesRAG((prev) => [...prev, { text: response.data.reply, sender: 'bot' }]);
+    } catch (error) {
+      console.error('Error contacting backend chatbot:', error);
+      setChatMessagesRAG((prev) => [...prev, { text: 'Sorry, something went wrong.', sender: 'bot' }]);
+    } finally {
+      setChatLoadingRAG(false);
+    }
+  }
   // Handle form input
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -305,6 +350,7 @@ function App() {
             {loading ? (
               <div className="loader">Loading...</div>
             ) : (
+              <>
               <div className="scroll-x">
                 <table className="product-table">
                   <thead>
@@ -369,6 +415,63 @@ function App() {
                   </tbody>
                 </table>
               </div>
+              <div className="chatbot-card">
+                <h2>Chatbot</h2>
+                <div style={{ maxWidth: '500px', margin: '50px auto', border: '1px solid #ccc', borderRadius: '8px', padding: '20px' }}>
+                  <div style={{ height: '400px', overflowY: 'auto', marginBottom: '20px', borderBottom: '1px solid #eee' }}>
+                    {chatMessages.map((msg, index) => (
+                      <div key={index} style={{ textAlign: msg.sender === 'user' ? 'right' : 'left', margin: '10px 0' }}>
+                        <span style={{ background: msg.sender === 'user' ? '#007bef' : '#e5e5ea', color: msg.sender === 'user' ? '#fff' : '#000', padding: '8px 12px', borderRadius: '15px', display: 'inline-block' }}>
+                          {msg.text}
+                        </span>
+                      </div>
+                    ))}
+                    {chatLoading && <div style={{ color: '#888' }}>AI is thinking...</div>}
+                  </div>
+                  <form onSubmit={handleChatSend} style={{ display: 'flex' }}>
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder="Type a message..."
+                      style={{ flexGrow: 1, padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}
+                    />
+                    <button type="submit" style={{ padding: '10px 20px', marginLeft: '10px', background: '#007bef', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                      Send
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+              <div className="chatbot-card">
+                <h2>Chat with RAG</h2>
+                <div style={{ maxWidth: '500px', margin: '50px auto', border: '1px solid #ccc', borderRadius: '8px', padding: '20px' }}>
+                  <div style={{ height: '400px', overflowY: 'auto', marginBottom: '20px', borderBottom: '1px solid #eee' }}>
+                    {chatMessagesRAG.map((msg, index) => (
+                      <div key={index} style={{ textAlign: msg.sender === 'user' ? 'right' : 'left', margin: '10px 0' }}>
+                        <span style={{ background: msg.sender === 'user' ? '#007bef' : '#e5e5ea', color: msg.sender === 'user' ? '#fff' : '#000', padding: '8px 12px', borderRadius: '15px', display: 'inline-block' }}>
+                          {msg.text}
+                        </span>
+                      </div>
+                    ))}
+                    {chatLoadingRAG && <div style={{ color: '#888' }}>AI is thinking...</div>}
+                  </div>
+                  <form onSubmit={handleChatSendwithRAG} style={{ display: 'flex' }}>
+                    <input
+                      type="text"
+                      value={chatInputRAG}
+                      onChange={(e) => setChatInputRAG(e.target.value)}
+                      placeholder="Type a message..."
+                      style={{ flexGrow: 1, padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}
+                    />
+                    <button type="submit" style={{ padding: '10px 20px', marginLeft: '10px', background: '#007bef', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                      Send
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+              </>
             )}
           </div>
         </div>

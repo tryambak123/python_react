@@ -18,4 +18,6 @@ class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, unique=True, index=True)
+    fname = Column(String)
+    lname = Column(String)
     password = Column(String)

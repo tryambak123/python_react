@@ -7,9 +7,36 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 import database_models
 from database import SessionLocal, engine
-from models import Product, UserCreate, User
+from models import Product, UserCreate, User, UserLogin
+import os
+from pydantic import BaseModel
+from openai import OpenAI
+from dotenv import load_dotenv
+from groq import Groq
+#To use langchain, install it with pip install langchain
+#I am using langchain to create a chatbot that can answer questions about the products in the database. The chatbot will use the OpenAI API to generate responses based on the user's input and the product information stored in the database.
+#I am going to use RAG (Retrieval-Augmented Generation) to retrieve relevant product information from the database and provide it to the OpenAI API for generating responses. This will allow the chatbot to answer questions about the products in a more accurate and informative manner.
+#I will use RAG for reading information from documents also
+from langchain_openai import OpenAIEmbeddings, ChatOpenAI
+from langchain_community.vectorstores import Chroma
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnablePassthrough
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.documents import Document
+
+
+from langchain_groq import ChatGroq
+from langchain_community.document_loaders import TextLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import Chroma
+from langchain_classic.chains import create_retrieval_chain
+from langchain_classic.chains.combine_documents import create_stuff_documents_chain
+from langchain_core.prompts import ChatPromptTemplate
 
 database_models.Base.metadata.create_all(bind=engine)
+# Load API keys from a .env file
+load_dotenv()
 
 app = FastAPI()
 
@@ -123,22 +150,119 @@ def register_user(user: UserCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="User already registered")
     hashed_password = hash_password(user.password)
     
-    db_user = database_models.User(email=user.email, password=hashed_password)
+    db_user = database_models.User(email=user.email, fname=user.fname, lname=user.lname, password=hashed_password)
     db.add(db_user)
     db.commit()
     db.refresh(db_user)
     return {
         "message": "User registered successfully",
-        "user": {"id": db_user.id, "email": db_user.email},
+        "user": {"id": db_user.id, "email": db_user.email, "fname": db_user.fname, "lname": db_user.lname},
     }
     
 @app.post("/login/")
-def login_user(user: UserCreate, db: Session = Depends(get_db)):
+def login_user(user: UserLogin, db: Session = Depends(get_db)):
     db_user = db.query(database_models.User).filter(database_models.User.email == user.email).first()
     if not db_user or not verify_password(user.password, db_user.password):
         raise HTTPException(status_code=400, detail="Invalid email or password")
     
     return {
         "message": "Login successful",
-        "user": {"id": db_user.id, "email": db_user.email},
+        "user": {"id": db_user.id, "email": db_user.email, "fname": db_user.fname, "lname": db_user.lname},
     }
+    
+# Initialize OpenAI Client
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+
+oclient = OpenAI(api_key=OPENAI_API_KEY)
+client = Groq(api_key=GROQ_API_KEY)
+
+
+class ChatRequest(BaseModel):
+    message: str   
+    
+@app.post("/api/chat")
+async def chat_with_ai(request: ChatRequest):
+    try:
+        response = client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[
+                {"role": "system", "content": "You are a helpful AI assistant inside a web application."},
+                {"role": "user", "content": request.message}
+            ]
+        )
+        return {"reply": response.choices[0].message.content}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+
+@app.post("/api/chat_with_rag")
+async def chat_with_rag(request: ChatRequest):
+    
+    try:
+        # 1. Initialize the Groq LLM (e.g., Llama 3 or DeepSeek models)
+        llm = ChatGroq(
+            model="llama-3.3-70b-versatile",
+            temperature=0.0,
+            api_key=GROQ_API_KEY,
+        )
+        # 2. Load and chunk your proprietary data
+        # Replace 'knowledge_base.txt' with your document path
+        with open("knowledge_base.txt", "w") as f:
+            f.write("ACME Corp's internal server password policy requires a minimum of 16 characters including at least two numbers.")
+
+        loader = TextLoader("knowledge_base.txt")
+        documents = loader.load()
+
+        text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+        docs = text_splitter.split_documents(documents)
+
+        # 3. Create vector embeddings and store them in ChromaDB
+        embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+        vector_store = Chroma.from_documents(docs, embeddings)
+        retriever = vector_store.as_retriever(search_kwargs={"k": 2})
+
+        # 4. Construct the RAG Prompt Template
+        system_prompt = (
+            "You are an assistant for question-answering tasks. "
+            "Use the following pieces of retrieved context to answer "
+            "the question. If you don't know the answer, say that you "
+            "don't know.\n\n"
+            "Context:\n{context}"
+        )
+        prompt = ChatPromptTemplate.from_messages([
+            ("system", system_prompt),
+            ("human", "{input}"),
+        ])
+
+        # 5. Build the Retrieval and Generation Pipeline
+        question_answer_chain = create_stuff_documents_chain(llm, prompt)
+        rag_chain = create_retrieval_chain(retriever, question_answer_chain)
+
+        # 6. Execute a query
+        response = rag_chain.invoke({"input": request.message})
+        reply = response.get("answer") or response.get("output_text") or response.get("result") or "No answer generated."
+        return {"reply": reply}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+    
+    
+    def ask_chatbot(user_message, conversation_history):
+        # System prompt sets the rules and persona
+        system_instruction = {
+            "role": "system", 
+            "content": "You are a concise, helpful barista at CoffeeCo. Keep answers brief, friendly, and under 50 words."
+        }
+        
+        # Compile messages including history and the new user message
+        messages = [system_instruction] + conversation_history + [{"role": "user", "content": user_message}]
+        
+        response = oclient.chat.completions.create(
+            model="gpt-4o", # Or use your preferred LLM model
+            messages=messages,
+            temperature=0.7 # Adjusts creativity (0 is factual/strict, 1 is creative)
+        )
+        
+        return response.choices[0].message.content
+

@@ -1,0 +1,46 @@
+name: Production CI/CD Pipeline
+
+# 1. Define what events trigger this pipeline
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+# 2. Define the execution environment and sequential tasks
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Clone the repository code onto the runner machine
+      - name: Checkout repository code
+        uses: actions/checkout@v4
+
+      # Step 2: Set up the environment language runtime
+      - name: Set up Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Step 3: Install all project dependencies
+      - name: Install dependencies
+        run: npm install
+
+      # Step 4: Run your testing test suites
+      - name: Run automated tests
+        run: npm test
+
+  deploy:
+    # Ensure deployment runs only after the build-and-test job finishes successfully
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository code
+        uses: actions/checkout@v4
+
+      # Replace this step with your actual cloud provider deployment action (e.g., AWS, Vercel, Azure)
+      - name: Deploy to Production
+        run: echo "Deploying application to production server..."
